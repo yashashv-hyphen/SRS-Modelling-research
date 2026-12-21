@@ -56,3 +56,23 @@ def test_grid_fixed_C_uses_contribution_scaling():
 def test_grid_needs_exactly_one_of_B_or_C():
     with pytest.raises(ValueError):
         grid([0.1], [0.05], 20, S)
+
+# Test runs the model for 20, 30, 40 years with the same fixed contribution of $15_300 per year. A longer horizon means a bigger pot, so the breakeven tax rate should increase. The test checks that this trend is observed at every return
+def test_grid_fixed_C_exit_rate_rises_with_N():
+    """Longer horizon -> bigger pot -> higher breakeven tc, at every r."""
+    tc, r = np.linspace(0, 0.24, 5), np.linspace(0.03, 0.12, 10)
+    ew_by_N = [grid(tc, r, N, S, C=15_300)[2][:, 0] for N in (20, 30, 40)]
+    assert (np.diff(ew_by_N, axis=0) > 0).all()
+
+#Test swaps Singapore's progressive tax schedule for a flat 10% tax. This will then ensure that every pot pays the same exit rate, checking that tc sits at 5% for every (r,N)
+def test_grid_fixed_C_flat_tax_is_vertical():
+    """With a flat tax the breakeven no longer moves with r or N, even with C fixed:
+    the tilt in fixed-C mode comes only from progressive brackets."""
+    flat = [(float("inf"), 0.10)]          # one band: 10% on every dollar
+    tc, r = np.linspace(0, 0.24, 97), np.linspace(0.03, 0.12, 10)
+    for N in (10, 40):
+        TC, R, EW, A = grid(tc, r, N, flat, C=15_300)
+        assert np.allclose(EW, 0.05)       # 50% taxable x 10%
+        col = np.argmin(np.abs(tc - 0.05))
+        assert np.allclose(A[:, col], 0)
+        assert (A[:, :col] < 0).all() and (A[:, col + 1:] > 0).all()

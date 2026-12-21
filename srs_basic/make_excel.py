@@ -26,7 +26,8 @@ TOP_EDGE = 1e12  # stands in for "no upper limit" in Excel
 
 # Sweeps shown in the workbook (same as the Python figures)
 SWEEP_N = (10, 20, 30, 40)
-SWEEP_B = (500_000, 1_000_000, 2_000_000, 3_000_000)
+SWEEP_C = config.C_SWEEP
+BREAKEVEN_N = config.BREAKEVEN_N
 SWEEP_OTHER = (0, 30_000, 60_000)
 CURVE_LEVELS = (0, 0.25, 0.5, 1, 2)
 SUMMARY_OTHER = (0, 30_000, 60_000, 90_000)
@@ -97,7 +98,7 @@ def _build(wb):
     rows = [
         ("SRS vs non-SRS: Model 1 workbook", None),
         ("", None),
-        ("What it shows", "Whether investing a pre-tax dollar in SRS beats investing it outside SRS, across tax rates (tc, x axis) and returns (r, y axis), changing one parameter at a time."),
+        ("What it shows", "Whether investing a pre-tax dollar in SRS beats investing it outside SRS, across tax rates (tc, x axis) and returns (r, y axis), changing one parameter at a time. Results hold only under the stated assumptions; this is research, not financial advice."),
         ("Advantage", "SRS after-tax wealth minus non-SRS after-tax wealth. Positive (blue) = SRS wins, negative (red) = outside SRS wins."),
         ("Breakeven", "Where the advantage is 0: tc = average exit rate. Whole-balance evaluation (average rate), not a next-dollar decision."),
         ("", None),
@@ -105,21 +106,21 @@ def _build(wb):
         ("Inputs", "Base case. Change the blue cells here and every sheet updates."),
         ("Tax_Schedule", f"{config.REGIME} resident income tax bands (IRAS). Edit to test another schedule (Model 3)."),
         ("Fig1_1_ExitRate", "Average exit rate against balance at retirement, with chart."),
-        ("Fig1_2_Base", "Base grid: advantage per $1 invested at year 0, N and B from Inputs."),
-        ("Fig1_2_Curves", "Indifference curves on the tc-r plane: combinations giving the same advantage (0 = breakeven)."),
-        ("Fig1_3_Horizon", "Grids for N = 10, 20, 30, 40 years (B from Inputs)."),
-        ("Fig1_4_Balance", "Grids for B = $0.5M, $1M, $2M, $3M (N from Inputs)."),
-        ("Fig1_5_OtherInc", "Grids for other retirement income = $0, $30k, $60k."),
-        ("Fig1_6_7_Variant", "Fixed annual contribution C instead of fixed B: advantage per $1 contributed, N = 10 to 40."),
-        ("Fig1_7_Curves", "Breakeven tc against r for a fixed contribution, one curve per N: the 'don't earn too high a return in SRS' result."),
-        ("Breakeven_Summary", "Two-way table: breakeven tc by balance and other income, with chart."),
+        ("Fig1_2_Base", "Base grid, fixed annual contribution C (exogenous): advantage per $1 contributed. The pot, and so the breakeven tc, depend on r."),
+        ("Fig1_2b_Breakeven", f"Breakeven tc against r for a fixed contribution, one curve per N = {', '.join(map(str, BREAKEVEN_N))}."),
+        ("Fig1_3_Horizon", "Fixed-C grids for N = 10, 20, 30, 40 years."),
+        ("Fig1_4_Contribution", f"Fixed-C grids for C = {', '.join(f'${c:,}' for c in SWEEP_C)} a year."),
+        ("Fig1_5_OtherInc", "Fixed-C grids for other retirement income = $0, $30k, $60k."),
+        ("Fig1_6_FixedB", "Benchmark: fixed balance B (endogenous held constant). The exit rate is fixed, so the breakeven is the same at every r."),
+        ("Fig1_6_Curves", "Benchmark indifference curves, fixed balance: tc needed for a given advantage at each return (0 = breakeven)."),
+        ("Breakeven_Summary", "Two-way table: breakeven tc (= exit rate) by balance and other income, with chart."),
         ("", None),
         ("Formulas", None),
         ("Tax T(x)", "Each band's slice taxed at that band's rate: SUMPRODUCT over Tax_Schedule."),
         ("Exit rate", "K x [T(other + I x B/K) - T(other)] / B: total tax on withdrawals / total withdrawn."),
         ("Fixed B grid", "(1 + r)^N x (tc - exit rate)."),
         ("Fixed C grid", "Pot x (tc - exit rate) / (C x N), where Pot = C x ((1 + r)^N - 1) / r (end-of-year contributions)."),
-        ("Curves", "Fixed B: tc = exit rate + A / (1 + r)^N for advantage level A."),
+        ("Curves", "Fixed B benchmark: tc = exit rate + A / (1 + r)^N for advantage level A."),
         ("", None),
         ("Colour code", "Blue text = input you can change. Black = formula. Green = link to Inputs."),
         ("Assumptions", "Resident; 50% of each withdrawal taxable; even withdrawals over K years; same return inside and outside SRS; no tax on non-SRS returns."),
@@ -234,71 +235,73 @@ def _build(wb):
         scale(ws, f"B{hdr+1}:{L(1+len(TC))}{hdr+len(RS)}")
         return top + len(RS) + 4
 
-    def sheet_header(ws, title, note):
+    def sheet_header(ws, title, note, freeze="B3"):
         widths(ws, 22, 7.5, 30)
         cell(ws, "A1", title, TITLE)
         cell(ws, "A2", note, Font(name=F, italic=True))
-        ws.freeze_panes = "B3"
+        ws.freeze_panes = freeze
 
-    # Fig 1.2 base
+    def fixed_c_block(ws, top, title, n, c, other):
+        """Fixed annual contribution. n, c, other: (value, is_link). Returns next free row.
+        Columns: A = r, B = pot at retirement, C = breakeven tc, D onwards = advantage
+        per $1 contributed for each tc."""
+        ws.column_dimensions["B"].width = 14; ws.column_dimensions["C"].width = 12
+        cell(ws, f"A{top}", title, BOLD)
+        cell(ws, f"A{top+1}", "Horizon N"); cell(ws, f"B{top+1}", n[0], GREEN if n[1] else BLUE, "0")
+        cell(ws, f"D{top+1}", "Contribution C"); cell(ws, f"G{top+1}", c[0], GREEN if c[1] else BLUE, USD)
+        cell(ws, f"I{top+1}", "Other income"); cell(ws, f"L{top+1}", other[0], GREEN if other[1] else BLUE, USD)
+        hdr = top + 2
+        for col, h in zip("ABC", ("r (down) \\ tc", "Pot at retirement ($)", "Breakeven tc")):
+            cell(ws, f"{col}{hdr}", h, BOLD, fill=HDR_FILL)
+        for j, t in enumerate(TC, start=4):
+            cell(ws, f"{L(j)}{hdr}", t, BLUE, PCT0, HDR_FILL)
+        for i, r in enumerate(RS, start=hdr + 1):
+            cell(ws, f"A{i}", r, BLUE, PCT0, HDR_FILL)
+            cell(ws, f"B{i}", f"=IF($A{i}=0,$G${top+1}*$B${top+1},$G${top+1}*((1+$A{i})^$B${top+1}-1)/$A{i})", BLACK, USD)
+            cell(ws, f"C{i}", "=" + EXIT(f"$B{i}", f"$L${top+1}"), BOLD, PCT2, KEY_FILL)
+            for j in range(4, 4 + len(TC)):
+                cl = L(j)
+                cell(ws, f"{cl}{i}", f"=$B{i}*({cl}${hdr}-$C{i})/($G${top+1}*$B${top+1})", BLACK, ADV)
+        scale(ws, f"D{hdr+1}:{L(3+len(TC))}{hdr+len(RS)}")
+        return top + len(RS) + 4
+
+    # Fig 1.2 base (fixed contribution)
     f2 = wb.create_sheet("Fig1_2_Base")
-    sheet_header(f2, "Figure 1.2: base grid, SRS advantage per $1 of pre-tax income invested at year 0",
-                 "Blue = SRS wins, red = outside SRS wins. N, B and other income link to Inputs.")
-    fixed_b_block(f2, 4, "Base case", ("=In_N", 1), ("=In_B", 1), ("=In_Other", 1))
+    sheet_header(f2, "Figure 1.2: base grid, fixed annual contribution, SRS advantage per $1 contributed",
+                 "Blue = SRS wins, red = outside SRS wins. N, C and other income link to Inputs. The pot depends on r, so the breakeven tc (column C) changes with r.", "D3")
+    fixed_c_block(f2, 4, "Base case", ("=In_N", 1), ("=In_C", 1), ("=In_Other", 1))
 
     # Fig 1.3 horizon
     f3 = wb.create_sheet("Fig1_3_Horizon")
-    sheet_header(f3, "Figure 1.3: varying the horizon N", "B and other income link to Inputs. Breakeven does not move; only the size of the advantage does.")
+    sheet_header(f3, "Figure 1.3: varying the horizon N (fixed contribution)", "C and other income link to Inputs. A longer horizon builds a bigger pot, so the breakeven rises.", "D3")
     top = 4
     for n in SWEEP_N:
-        top = fixed_b_block(f3, top, f"N = {n} years", (n, 0), ("=In_B", 1), ("=In_Other", 1))
+        top = fixed_c_block(f3, top, f"N = {n} years", (n, 0), ("=In_C", 1), ("=In_Other", 1))
 
-    # Fig 1.4 balance
-    f4 = wb.create_sheet("Fig1_4_Balance")
-    sheet_header(f4, "Figure 1.4: varying the balance at retirement B", "N and other income link to Inputs. Breakeven moves right as B rises.")
+    # Fig 1.4 contribution
+    f4 = wb.create_sheet("Fig1_4_Contribution")
+    sheet_header(f4, "Figure 1.4: varying the annual contribution C", "N and other income link to Inputs. A larger contribution builds a bigger pot, so the breakeven rises.", "D3")
     top = 4
-    for b in SWEEP_B:
-        top = fixed_b_block(f4, top, f"B = ${b/1e6:g}M", ("=In_N", 1), (b, 0), ("=In_Other", 1))
+    for c in SWEEP_C:
+        top = fixed_c_block(f4, top, f"C = ${c:,}/yr", ("=In_N", 1), (c, 0), ("=In_Other", 1))
 
     # Fig 1.5 other income
     f5 = wb.create_sheet("Fig1_5_OtherInc")
-    sheet_header(f5, "Figure 1.5: varying other retirement income", "N and B link to Inputs. Breakeven moves right as other income fills the low bands.")
+    sheet_header(f5, "Figure 1.5: varying other retirement income (fixed contribution)", "N and C link to Inputs. Breakeven moves right as other income fills the low bands.", "D3")
     top = 4
     for y in SWEEP_OTHER:
-        top = fixed_b_block(f5, top, f"Other income = ${y:,}", ("=In_N", 1), ("=In_B", 1), (y, 0))
+        top = fixed_c_block(f5, top, f"Other income = ${y:,}", ("=In_N", 1), ("=In_C", 1), (y, 0))
 
-    # Fig 1.6/1.7 variant
-    f6 = wb.create_sheet("Fig1_6_7_Variant")
-    widths(f6, 18, 7.5, 30)
-    f6.column_dimensions["B"].width = 14; f6.column_dimensions["C"].width = 12
-    cell(f6, "A1", "Figures 1.6-1.7: fixed annual contribution, SRS advantage per $1 contributed", TITLE)
-    cell(f6, "A2", "The pot now depends on r, so the breakeven tc changes with r (column C). C and other income link to Inputs.", Font(name=F, italic=True))
-    f6.freeze_panes = "D3"
-    top = 4
-    for n in SWEEP_N:
-        cell(f6, f"A{top}", f"N = {n} years", BOLD)
-        cell(f6, f"A{top+1}", "Horizon N"); cell(f6, f"B{top+1}", n, BLUE, "0")
-        cell(f6, f"D{top+1}", "Contribution C"); cell(f6, f"G{top+1}", "=In_C", GREEN, USD)
-        cell(f6, f"I{top+1}", "Other income"); cell(f6, f"L{top+1}", "=In_Other", GREEN, USD)
-        hdr = top + 2
-        for c, h in zip("ABC", ("r (down) \\ tc", "Pot at retirement ($)", "Breakeven tc")):
-            cell(f6, f"{c}{hdr}", h, BOLD, fill=HDR_FILL)
-        for j, t in enumerate(TC, start=4):
-            cell(f6, f"{L(j)}{hdr}", t, BLUE, PCT0, HDR_FILL)
-        for i, r in enumerate(RS, start=hdr + 1):
-            cell(f6, f"A{i}", r, BLUE, PCT0, HDR_FILL)
-            cell(f6, f"B{i}", f"=IF($A{i}=0,$G${top+1}*$B${top+1},$G${top+1}*((1+$A{i})^$B${top+1}-1)/$A{i})", BLACK, USD)
-            cell(f6, f"C{i}", "=" + EXIT(f"$B{i}", f"$L${top+1}"), BOLD, PCT2, KEY_FILL)
-            for j in range(4, 4 + len(TC)):
-                cl = L(j)
-                cell(f6, f"{cl}{i}", f"=$B{i}*({cl}${hdr}-$C{i})/($G${top+1}*$B${top+1})", BLACK, ADV)
-        scale(f6, f"D{hdr+1}:{L(3+len(TC))}{hdr+len(RS)}")
-        top = top + len(RS) + 4
+    # Fig 1.6 fixed-balance benchmark
+    f6 = wb.create_sheet("Fig1_6_FixedB")
+    sheet_header(f6, "Figure 1.6 benchmark: fixed balance at retirement, SRS advantage per $1 invested at year 0",
+                 "Holds the endogenous balance B constant, so the exit rate and the breakeven do not move with r or N. N, B and other income link to Inputs.")
+    fixed_b_block(f6, 4, "Fixed balance benchmark", ("=In_N", 1), ("=In_B", 1), ("=In_Other", 1))
 
-    # Fig 1.2 curves
-    fc = wb.create_sheet("Fig1_2_Curves")
+    # Fig 1.6 curves (fixed-balance benchmark)
+    fc = wb.create_sheet("Fig1_6_Curves")
     widths(fc, 26, 12, 8)
-    cell(fc, "A1", "Indifference curves, fixed balance: tc needed for a given advantage at each return", TITLE)
+    cell(fc, "A1", "Benchmark indifference curves, fixed balance: tc needed for a given advantage at each return", TITLE)
     cell(fc, "A2", "tc = exit rate + A / (1 + r)^N. Points beyond tc = 24% fall off the chart (no one can save more than the top rate).", Font(name=F, italic=True))
     cell(fc, "A4", "Horizon N"); cell(fc, "B4", "=In_N", GREEN, "0")
     cell(fc, "A5", "Balance B"); cell(fc, "B5", "=In_B", GREEN, USD)
@@ -331,14 +334,14 @@ def _build(wb):
     ch.height, ch.width = 10, 18
     fc.add_chart(ch, "H4")
 
-    # Fig 1.7 curves
-    f7 = wb.create_sheet("Fig1_7_Curves")
+    # Fig 1.2b breakeven against r
+    f7 = wb.create_sheet("Fig1_2b_Breakeven")
     widths(f7, 16, 13, 10)
-    cell(f7, "A1", "Breakeven tc against return, fixed annual contribution (one curve per horizon)", TITLE)
-    cell(f7, "A2", "SRS wins to the right of each curve. Curves lean right at high r: a higher return builds a bigger pot, taxed in higher bands at exit.", Font(name=F, italic=True))
+    cell(f7, "A1", "Figure 1.2b: breakeven tc against return, fixed annual contribution (one curve per horizon)", TITLE)
+    cell(f7, "A2", "Under the model's assumptions, SRS gives the higher after-tax outcome when tc is above the breakeven. Curves lean right at high r: a higher return builds a bigger pot, taxed in higher bands at exit.", Font(name=F, italic=True))
     cell(f7, "A4", "Contribution C"); cell(f7, "B4", "=In_C", GREEN, USD)
     cell(f7, "A5", "Other income"); cell(f7, "B5", "=In_Other", GREEN, USD)
-    NS = SWEEP_N
+    NS = BREAKEVEN_N
     cell(f7, "A7", "Horizon N", BOLD, fill=HDR_FILL)
     cell(f7, "A8", "r", BOLD, fill=HDR_FILL)
     for k, n in enumerate(NS):
@@ -368,7 +371,7 @@ def _build(wb):
     bs = wb.create_sheet("Breakeven_Summary")
     widths(bs, 20, 14, 6)
     cell(bs, "A1", "Breakeven tc (= exit rate) by balance and other retirement income, fixed-balance mode", TITLE)
-    cell(bs, "A2", "SRS wins whenever your tax rate saved on contribution is above the value shown. N does not affect it.", Font(name=F, italic=True))
+    cell(bs, "A2", "Under the model's assumptions, SRS gives the higher after-tax outcome when the tax rate saved on contribution is above the value shown.", Font(name=F, italic=True))
     cell(bs, "A4", "Balance B ($) \\ other income", BOLD, fill=HDR_FILL)
     others = list(SUMMARY_OTHER)
     for j, y in enumerate(others, start=2):

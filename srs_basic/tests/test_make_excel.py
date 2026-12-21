@@ -42,18 +42,33 @@ def test_excel_numbers_match_python(workbook_path, tmp_path):
                    check=True, capture_output=True, timeout=180)
     wb = load_workbook(tmp_path / workbook_path.name, data_only=True)
 
-    # Base grid: exit rate cell and one grid point (r = 4%, tc = 7%)
+    # Base grid, fixed contribution: r = 4% row (8), tc = 7% column (K)
     base = wb["Fig1_2_Base"]
-    _, _, ew, a = grid([0.07], [0.04], config.N, S, B=config.B,
+    _, _, ew, a = grid([0.07], [0.04], config.N, S, C=config.C,
                        k=config.K, other=config.OTHER, I=config.I)
-    assert base["P5"].value == pytest.approx(ew[0, 0])
-    assert base["I8"].value == pytest.approx(a[0, 0])
+    assert base["C8"].value == pytest.approx(ew[0, 0])
+    assert base["K8"].value == pytest.approx(a[0, 0])
 
-    # Fixed contribution, N = 40, r = 12%: breakeven column
-    var = wb["Fig1_6_7_Variant"]
+    # Horizon sweep, N = 40, r = 12%: breakeven column
+    hor = wb["Fig1_3_Horizon"]
     _, _, ew, _ = grid([0.0], [0.12], 40, S, C=config.C,
                        k=config.K, other=config.OTHER, I=config.I)
-    assert var["C58"].value == pytest.approx(ew[0, 0])
+    assert hor["C58"].value == pytest.approx(ew[0, 0])
+
+    # Contribution sweep, last C, r = 12%: breakeven column
+    con = wb["Fig1_4_Contribution"]
+    last_top = 4 + 14 * (len(config.C_SWEEP) - 1)
+    _, _, ew, _ = grid([0.0], [0.12], config.N, S, C=config.C_SWEEP[-1],
+                       k=config.K, other=config.OTHER, I=config.I)
+    assert con[f"C{last_top + 12}"].value == pytest.approx(ew[0, 0])
+
+    # Fixed-balance benchmark: exit rate cell and one grid point (r = 4%, tc = 7%)
+    fb = wb["Fig1_6_FixedB"]
+    _, _, ew, a = grid([0.07], [0.04], config.N, S, B=config.B,
+                       k=config.K, other=config.OTHER, I=config.I)
+    assert fb["P5"].value == pytest.approx(ew[0, 0])
+    assert fb["I8"].value == pytest.approx(a[0, 0])
+
 
 def test_inputs_have_validation(workbook_path):
     ws = load_workbook(workbook_path)["Inputs"]
@@ -65,5 +80,5 @@ def test_inputs_have_validation(workbook_path):
 
 def test_pot_formulas_handle_zero_return(workbook_path):
     wb = load_workbook(workbook_path)
-    assert wb["Fig1_6_7_Variant"]["B7"].value.startswith("=IF($A7=0,")
-    assert wb["Fig1_7_Curves"]["B9"].value.startswith("=IF($A9=0,")
+    assert wb["Fig1_2_Base"]["B7"].value.startswith("=IF($A7=0,")
+    assert wb["Fig1_2b_Breakeven"]["B9"].value.startswith("=IF($A9=0,")
