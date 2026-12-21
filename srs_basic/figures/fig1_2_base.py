@@ -1,6 +1,8 @@
-"""Figure 1.2: Model 1 base case heatmap, x = tc, y = r, N and B fixed.
+"""Figure 1.2: Model 1 base case heatmap, x = tc, y = r, N and C fixed.
 
-Run from the repo root: python -m srs_basic.figures.fig1_2_base
+The annual contribution C is the input (exogenous); the balance at retirement
+B = C((1+r)^N - 1)/r is calculated by the model (endogenous), so the exit rate
+and the breakeven tc change with r. The fixed-B benchmark is Figure 1.6.
 """
 
 from pathlib import Path
@@ -11,15 +13,15 @@ import pandas as pd
 from matplotlib.colors import TwoSlopeNorm
 
 from srs_basic import config
-from srs_basic.model1 import grid
+from srs_basic.model1 import grid, pot_from_contribution
 from srs_basic.tax import load_schedule
 
-LEVELS = [0.25, 0.5, 1.0, 1.5, 2.0]      # labelled contour lines ($ per $1)
+LEVELS = [0.1, 0.25, 0.5, 0.75]      # labelled contour lines ($ per $1 contributed)
 
 
 def plot_advantage(ax, TC, R, A, vmin, vmax):
     """Draw one heatmap panel."""
-    norm = TwoSlopeNorm(vmin=vmin, vcenter=0, vmax=vmax)
+    norm = TwoSlopeNorm(vmin=min(vmin, -0.01), vcenter=0, vmax=vmax)
     fill = ax.contourf(TC * 100, R * 100, A, levels=60, cmap="RdBu", norm=norm)
     lines = ax.contour(TC * 100, R * 100, A, levels=LEVELS,
                        colors="grey", linewidths=0.6)
@@ -35,23 +37,27 @@ def main():
     schedule = load_schedule(config.SCHEDULE_CSV, config.REGIME)
     tc_values = np.linspace(*config.TC_RANGE, config.TC_STEPS)
     r_values = np.linspace(*config.R_RANGE, config.R_STEPS)
-    TC, R, EW, A = grid(tc_values, r_values, config.N, schedule, B=config.B,
+    TC, R, EW, A = grid(tc_values, r_values, config.N, schedule, C=config.C,
                         k=config.K, other=config.OTHER, I=config.I)
-    ew = EW[0, 0]
+
+    # Breakeven tc = average exit rate, which now differs by r (one value per row)
+    ew_by_r = EW[:, 0]
+    pot_lo = pot_from_contribution(config.C, r_values[0], config.N)
+    pot_hi = pot_from_contribution(config.C, r_values[-1], config.N)
 
     fig, ax = plt.subplots(figsize=(7.5, 5))
     fill = plot_advantage(ax, TC, R, A, vmin=A.min(), vmax=A.max())
-    ax.annotate(f"Breakeven (whole balance):\ntc = average exit rate = {ew:.2%}",
-                xy=(ew * 100, 11), xytext=(4, 10.9), fontsize=9,
-                arrowprops=dict(arrowstyle="->", color="black"))
-    ax.annotate("Outside SRS wins", xy=(ew * 50, 5), xytext=(3, 5.5), fontsize=9,
-                color="darkred", arrowprops=dict(arrowstyle="->", color="darkred"))
-    ax.text(20, 4.0, "SRS wins", fontsize=10, ha="center", color="navy")
+    ax.annotate(f"Breakeven: tc = average exit rate,\n"
+                f"rising from {ew_by_r[0]:.2%} (r = {r_values[0]:.0%}, B = \\${pot_lo/1e6:.2f}M)\n"
+                f"to {ew_by_r[-1]:.2%} (r = {r_values[-1]:.0%}, B = \\${pot_hi/1e6:.2f}M)",
+                xy=(ew_by_r[-1] * 100, r_values[-1] * 100 - 0.3), xytext=(4, 10.2),
+                fontsize=9, arrowprops=dict(arrowstyle="->", color="black"))
+    ax.text(16, 4.0, "SRS wins", fontsize=10, ha="center", color="navy")
 
     cbar = fig.colorbar(fill, ax=ax)
-    cbar.set_label(r"SRS advantage per \$1 of pre-tax income (\$)")
+    cbar.set_label(r"SRS advantage per \$1 contributed (\$)")
     ax.set_title(f"Figure 1.2: SRS vs investing outside SRS (whole-balance evaluation)\n"
-                 f"N = {config.N} years, balance at retirement = \\${config.B/1e6:g}M, "
+                 f"N = {config.N} years, contribution = \\${config.C:,}/yr, "
                  f"{config.K}-year withdrawal, {config.REGIME} rates", fontsize=10)
     fig.tight_layout()
 

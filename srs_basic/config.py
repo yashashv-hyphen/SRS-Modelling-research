@@ -11,6 +11,7 @@ OTHER = 0          # other taxable income in each retirement year ($)
 N = 20             # years from contribution to retirement
 B = 1_000_000      # SRS balance at retirement ($), fixed-pot mode
 C = 15_300         # annual contribution ($), fixed-contribution mode
+C_SWEEP = (5_000, 10_000, 15_300)   # annual contribution sweep ($)
 
 TC_RANGE = (0.0, 0.24)   # x axis: tax rate saved on contribution
 R_RANGE = (0.03, 0.12)   # y axis: annual return
