@@ -27,3 +27,5 @@ B_PLOT_MAX = 3_000_000       # top of the y axis in Model 2 figures ($)
 YO_PANELS = (0, 20_000, 50_000, 100_000)   # other taxable income panels ($)
 DISCOUNT = True              # True: minimise PV of tax; False: total nominal tax
 DEEMED_SEPARATE = False      # True: leftover balance taxed in its own (11th) year
+# Difference between the return on withdrawn money and the return on SRS money. Used in Figure 2.6.
+R_OUT_GAPS = (-0.02, -0.005, 0.0, 0.005, 0.02)   # r_out - r_in tested in Figure 2.6

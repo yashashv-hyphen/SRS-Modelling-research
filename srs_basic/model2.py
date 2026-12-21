@@ -11,6 +11,7 @@ from srs_basic.tax import tax_vec
 
 TIE_TOL = 0.01  # $: choices within this of the best are treated as equally good
 MAX_GRID_POINTS = 4_000  # solve() builds (points x points) arrays; 4,000 is about 128 MB each
+TAX_CHUNK_ROWS = 256  # solve_wealth taxes this many grid rows at a time to cap memory
 
 # same incremental concept as Model 1 but for one year 
 def withdrawal_tax(w, other, I, schedule):
@@ -73,6 +74,74 @@ def solve(r, other, K, B_grid, schedule, I=0.5, discount=True, deemed_separate=F
         W_lo[n] = np.where(ok, W_mat, np.inf).min(axis=1)
         W_hi[n] = np.where(ok, W_mat, -np.inf).max(axis=1)
     return V, W, W_lo, W_hi
+
+def _net_after_tax(W_mat, other, I, schedule, chunk_rows=TAX_CHUNK_ROWS):
+    """After-tax amount of every withdrawal in W_mat (NaN = infeasible -> -inf).
+
+    tax_vec adds a tax-band axis, so taxing the whole square matrix at once would
+    need (points x points x bands) memory. Taxing a block of rows at a time keeps
+    that extra cost to (chunk_rows x points x bands).
+    """
+    net = np.empty_like(W_mat)
+    for start in range(0, W_mat.shape[0], chunk_rows):
+        block = W_mat[start:start + chunk_rows]
+        w0 = np.nan_to_num(block)
+        net[start:start + chunk_rows] = np.where(
+            np.isnan(block), -np.inf, w0 - withdrawal_tax(w0, other, I, schedule))
+    return net
+
+
+# New Addition in V2, maximising the present value of after-tax withdrawals, instead of minimising the tax
+def solve_wealth(r_in, r_out, other, K, B_grid, schedule, I=0.5, deemed_separate=False):
+    B = np.asarray(B_grid, dtype=float)
+    if len(B) > MAX_GRID_POINTS:
+        raise ValueError(f"Balance grid has {len(B):,} points; use at most {MAX_GRID_POINTS:,}.")
+    rows = np.arange(len(B))
+    d = 1 / (1 + r_out)
+
+    W_mat = B[:, None] - B[None, :] / (1 + r_in)
+    feasible = W_mat >= -1e-9
+    W_mat = np.where(feasible, np.clip(W_mat, 0, None), np.nan)
+    del feasible
+    net = _net_after_tax(W_mat, other, I, schedule)
+
+    shape = (K + 1, len(B))
+    V, W, W_lo, W_hi = (np.full(shape, np.nan) for _ in range(4))
+    lump = B - withdrawal_tax(B, other, I, schedule)
+    if deemed_separate:
+        V[0], first = lump, 1
+    else:
+        V[1], W[1], W_lo[1], W_hi[1] = lump, B, B, B
+        first = 2
+
+    for n in range(first, K + 1):
+        value = net + d * V[n - 1][None, :]
+        best = value.max(axis=1)
+        ok = value >= best[:, None] - TIE_TOL
+        target = level_payment(B, n, r_in)
+        dist = np.where(ok, np.abs(W_mat - target[:, None]), np.inf)
+        j = dist.argmin(axis=1)
+        V[n] = best
+        W[n] = W_mat[rows, j]
+        W_lo[n] = np.where(ok, W_mat, np.inf).min(axis=1)
+        W_hi[n] = np.where(ok, W_mat, -np.inf).max(axis=1)
+    return V, W, W_lo, W_hi
+
+
+def simulate_path(W, B_grid, B0, r_in, K, deemed_separate=False):
+    """Withdrawals ($) each year when following policy W from B0, growing at r_in."""
+    if not B_grid[0] <= B0 <= B_grid[-1]:
+        raise ValueError(f"Starting balance {B0:,.0f} is outside the solved grid")
+    b, out = float(B0), []
+    for t in range(K):
+        n_left = K - t
+        w = b if (n_left == 1 and not deemed_separate) else min(max(float(np.interp(b, B_grid, W[n_left])), 0.0), b)
+        out.append(w)
+        b = (b - w) * (1 + r_in)
+    if deemed_separate:
+        out.append(b)
+    return np.array(out)
+
 
 # Allows out to play out the scenario for 10 years 
 def _run(rule, B0, r, K, other, schedule, I, discount, deemed_separate):

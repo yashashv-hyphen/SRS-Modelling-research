@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 
 from srs_basic import config
-from srs_basic.model2 import benchmark, level_payment, simulate, solve, withdrawal_tax
+from srs_basic.model2 import (benchmark, level_payment, simulate, simulate_path, solve,
+                              solve_wealth, withdrawal_tax)
 from srs_basic.tax import load_schedule
 
 S = load_schedule(config.SCHEDULE_CSV, config.REGIME)
@@ -123,3 +124,28 @@ def test_exit_rate_rises_with_return(r, expected):
     # Values quoted in the Model 2 report (B = $1M, other income $0)
     V, _, _, _ = solve(r, 0, 10, B_GRID, S)
     assert V[10, I_1M] / 1_000_000 == pytest.approx(expected, abs=0.00005)
+
+
+# --- Returns inside and outside SRS differ (discount rate = growth rate test) ---
+
+def test_equal_returns_nest_the_pv_tax_model():
+    """r_in = r_out: maximising after-tax value = B minus the lowest PV of tax."""
+    V_tax, _, _, _ = solve(0.05, 0, 10, B_GRID, S)
+    V_net, _, _, _ = solve_wealth(0.05, 0.05, 0, 10, B_GRID, S)
+    assert V_net[10] == pytest.approx(B_GRID - V_tax[10], abs=1e-6)
+
+
+def test_inside_earns_more_defers_withdrawals():
+    """r_in > r_out: keeping money in SRS pays, so withdrawals rise over time."""
+    _, W, _, _ = solve_wealth(0.06, 0.04, 0, 10, B_GRID, S)
+    path = simulate_path(W, B_GRID, 1_000_000, 0.06, 10)
+    assert path[-1] > path[0]
+    assert path[:5].sum() < path[5:].sum()
+
+
+def test_outside_earns_more_brings_withdrawals_forward():
+    """r_in < r_out: money is worth more outside, so withdrawals fall over time."""
+    _, W, _, _ = solve_wealth(0.06, 0.08, 0, 10, B_GRID, S)
+    path = simulate_path(W, B_GRID, 1_000_000, 0.06, 10)
+    assert path[0] > path[-1]
+    assert path[:5].sum() > path[5:].sum()

@@ -13,8 +13,13 @@ deliberately separate from `srs_model.py`: different withdrawal assumptions
     python -m pytest srs_basic/tests -q
     python -m srs_basic.figures.fig1_1_exit_rate
     python -m srs_basic.figures.fig1_2_base
+    python -m srs_basic.figures.fig1_2b_ext
     python -m srs_basic.figures.fig1_3_to_1_5_sweeps
     python -m srs_basic.figures.fig1_6_1_7_variant
+    python -m srs_basic.figures.fig2_1_to_2_3_policy
+    python -m srs_basic.figures.fig2_4_exit_rates
+    python -m srs_basic.figures.fig2_5_exit_rate_vs_return
+    python -m srs_basic.figures.fig2_6_return_gap
     python -m srs_basic.make_excel
 
 Running a file by its path (`python srs_basic/figures/fig1_2_base.py`) fails
