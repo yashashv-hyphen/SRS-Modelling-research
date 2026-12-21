@@ -12,6 +12,7 @@ N = 20             # years from contribution to retirement
 B = 1_000_000      # SRS balance at retirement ($), fixed-pot mode
 C = 15_300         # annual contribution ($), fixed-contribution mode
 C_SWEEP = (5_000, 10_000, 15_300)   # annual contribution sweep ($)
+BREAKEVEN_N = (10, 15, 20, 25)        # horizons in Figure 1.2b (breakeven tc against r)
 
 TC_RANGE = (0.0, 0.24)   # x axis: tax rate saved on contribution
 R_RANGE = (0.03, 0.12)   # y axis: annual return

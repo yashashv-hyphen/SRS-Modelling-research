@@ -1,7 +1,11 @@
-"""Figure 1.2b: Plotting of breakeven line, showing how much returns and horizon moves the breakeven
+"""Figure 1.2b: breakeven tc against the return r, one line per horizon N.
 
-Fixed annual contributions C (exogenous). For each (r,N), the model will compute the balance at retirement B = C((1+r)^N - 1)/r, then its average exit rate. 
-SRS wins when tc is above the line. With B fixed, every line would be flat at the exit rate of B.
+Fixed annual contribution C (exogenous). For each (r, N) the model computes the
+balance at retirement B = C((1+r)^N - 1)/r, then its average exit rate. Under
+the model's assumptions, SRS gives the higher after-tax outcome when tc is above
+the line. With B fixed instead, every line would be flat at the exit rate of B.
+
+Run from the repo root: python -m srs_basic.figures.fig1_2b_ext
 """
 
 from pathlib import Path
@@ -11,13 +15,12 @@ import numpy as np
 import pandas as pd
 from matplotlib.ticker import PercentFormatter
 
-from analysis.t1_grid import HORIZONS
 from srs_basic import config
 from srs_basic.exit_rate import avg_exit_rate
 from srs_basic.model1 import pot_from_contribution
 from srs_basic.tax import load_schedule
 
-HORIZON = (10, 20, 30, 40)   # years from contribution to retirement
+HORIZONS = config.BREAKEVEN_N   # years from contribution to retirement, one line each
 COLOURS = ["navy", "darkgreen", "darkorange", "firebrick"]   # line colours for each horizon
 
 def breakeven_table(schedule, r_values):
@@ -40,6 +43,8 @@ def main():
     fixed_b = avg_exit_rate(config.B, config.K, config.OTHER, config.I, schedule)
 
     fig, ax = plt.subplots(figsize=(7.5, 5))
+    if len(COLOURS) < len(HORIZONS):
+        raise ValueError(f"Need a colour for each of the {len(HORIZONS)} horizons")
     for N, colour in zip(HORIZONS, COLOURS):
         sub = df[df["N"] == N]
         ax.plot(sub["r"] * 100, sub["breakeven_tc"], color=colour, lw=2)
@@ -58,10 +63,12 @@ def main():
     ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=1))
     ax.set_xlabel("Annual return, r (%)")
     ax.set_ylabel("Breakeven tc (average exit rate)")
-    ax.axhline(0.02, color="black", ls=":", lw=1)
-    ax.text(3.1, 0.02, "2%: lowest positive tax band", va="bottom", fontsize=8)
+    lowest = min(rate for _, rate in schedule if rate > 0)
+    ax.axhline(lowest, color="black", ls=":", lw=1)
+    ax.text(config.R_RANGE[0] * 100 + 0.1, lowest,
+            f"{lowest:.0%}: lowest positive tax band ({config.REGIME})", va="bottom", fontsize=8)
     ax.text(3.3, ax.get_ylim()[1] * 0.92,
-            "Your tax rate above the line: SRS wins.\nBelow: invest outside SRS.",
+            "Under the model's assumptions:\ntc above a line: SRS gives the higher after-tax outcome.\ntc below: investing outside SRS does.",
             fontsize=9, va="top")
     ax.set_title(f"Figure 1.2b: breakeven tax rate by return and horizon "
                  f"(C = \\${config.C:,}/yr)", fontsize=10)

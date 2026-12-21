@@ -75,3 +75,4 @@ def test_grid_fixed_C_flat_tax_is_vertical():
         assert np.allclose(EW, 0.05)       # 50% taxable x 10%
         col = np.argmin(np.abs(tc - 0.05))
         assert np.allclose(A[:, col], 0)
+        assert (A[:, :col] < 0).all() and (A[:, col + 1:] > 0).all()
