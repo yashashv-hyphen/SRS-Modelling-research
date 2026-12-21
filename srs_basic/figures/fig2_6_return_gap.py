@@ -41,14 +41,18 @@ def label(gap):
 def main():
     schedule = load_schedule(config.SCHEDULE_CSV, config.REGIME)
     r_in, K = config.R2, config.K
-    idx = np.searchsorted(B_GRID, BALANCES)
+    if BALANCES.max() > B_GRID[-1] or START > B_GRID[-1]:
+        raise ValueError(f"Plot range (up to ${max(BALANCES.max(), START):,.0f}) is beyond the "
+                         f"solved grid (B_MAX = ${B_GRID[-1]:,.0f}); raise B_MAX or lower B_PLOT_MAX.")
 
     rows, paths = [], {}
     for gap in config.R_OUT_GAPS:
         _, W, _, _ = solve_wealth(r_in, r_in + gap, OTHER, K, B_GRID, schedule,
                                   I=config.I, deemed_separate=config.DEEMED_SEPARATE)
-        for b, i in zip(BALANCES, idx):
-            rows.append({"gap": gap, "balance": b, "pct_withdrawn_10_left": W[K, i] / b})
+        # interpolate so plotted balances need not sit exactly on the grid (any DB works)
+        w_10_left = np.interp(BALANCES, B_GRID, W[K])
+        for b, w in zip(BALANCES, w_10_left):
+            rows.append({"gap": gap, "balance": b, "pct_withdrawn_10_left": w / b})
         paths[gap] = simulate_path(W, B_GRID, START, r_in, K, config.DEEMED_SEPARATE)
     df = pd.DataFrame(rows)
 
@@ -63,13 +67,16 @@ def main():
     left.set_xlabel("SRS balance with 10 years left ($M)")
     left.set_ylabel("Optimal withdrawal this year (% of balance)")
     left.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
-    left.set_title("Equal returns: the same % at every balance.\n"
+    left.set_title("Equal returns: about the same % at every balance.\n"
                    "Unequal returns: the % depends on the balance.", fontsize=10)
     left.grid(alpha=0.3)
 
     right.set_xlabel("Year of withdrawal window")
     right.set_ylabel("Withdrawal ($k)")
-    right.set_xticks(range(1, K + 1))
+    n_years = max(len(p) for p in paths.values())  # K, or K + 1 with a separate deemed year
+    right.set_xticks(range(1, n_years + 1))
+    if n_years > K:
+        right.set_xticklabels([str(y) for y in range(1, K + 1)] + ["deemed"])
     right.set_title(f"Withdrawal path from \\${START/1e6:g}M: rises when SRS earns more,\n"
                     f"falls when money earns more outside", fontsize=10)
     right.grid(alpha=0.3)

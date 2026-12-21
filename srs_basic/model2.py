@@ -11,6 +11,7 @@ from srs_basic.tax import tax_vec
 
 TIE_TOL = 0.01  # $: choices within this of the best are treated as equally good
 MAX_GRID_POINTS = 4_000  # solve() builds (points x points) arrays; 4,000 is about 128 MB each
+TAX_CHUNK_ROWS = 256  # solve_wealth taxes this many grid rows at a time to cap memory
 
 # same incremental concept as Model 1 but for one year 
 def withdrawal_tax(w, other, I, schedule):
@@ -74,6 +75,22 @@ def solve(r, other, K, B_grid, schedule, I=0.5, discount=True, deemed_separate=F
         W_hi[n] = np.where(ok, W_mat, -np.inf).max(axis=1)
     return V, W, W_lo, W_hi
 
+def _net_after_tax(W_mat, other, I, schedule, chunk_rows=TAX_CHUNK_ROWS):
+    """After-tax amount of every withdrawal in W_mat (NaN = infeasible -> -inf).
+
+    tax_vec adds a tax-band axis, so taxing the whole square matrix at once would
+    need (points x points x bands) memory. Taxing a block of rows at a time keeps
+    that extra cost to (chunk_rows x points x bands).
+    """
+    net = np.empty_like(W_mat)
+    for start in range(0, W_mat.shape[0], chunk_rows):
+        block = W_mat[start:start + chunk_rows]
+        w0 = np.nan_to_num(block)
+        net[start:start + chunk_rows] = np.where(
+            np.isnan(block), -np.inf, w0 - withdrawal_tax(w0, other, I, schedule))
+    return net
+
+
 # New Addition in V2, maximising the present value of after-tax withdrawals, instead of minimising the tax
 def solve_wealth(r_in, r_out, other, K, B_grid, schedule, I=0.5, deemed_separate=False):
     B = np.asarray(B_grid, dtype=float)
@@ -85,8 +102,8 @@ def solve_wealth(r_in, r_out, other, K, B_grid, schedule, I=0.5, deemed_separate
     W_mat = B[:, None] - B[None, :] / (1 + r_in)
     feasible = W_mat >= -1e-9
     W_mat = np.where(feasible, np.clip(W_mat, 0, None), np.nan)
-    W0 = np.nan_to_num(W_mat)
-    net = np.where(feasible, W0 - withdrawal_tax(W0, other, I, schedule), -np.inf)
+    del feasible
+    net = _net_after_tax(W_mat, other, I, schedule)
 
     shape = (K + 1, len(B))
     V, W, W_lo, W_hi = (np.full(shape, np.nan) for _ in range(4))
